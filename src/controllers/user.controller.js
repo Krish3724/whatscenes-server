@@ -108,9 +108,43 @@ const getMyEvents = asyncHandler(async (req, res) => {
   });
 });
 
+// @desc    Mark user event-ready after manual QR payment (honor system until gateway)
+// @route   POST /api/v1/user/event-ready
+// @access  Private
+const markEventReady = asyncHandler(async (req, res, next) => {
+  const user = req.user;
+  if (!user) return next(new ErrorResponse("User not found", 404));
+
+  const amount = Number(req.body.amount);
+  const days = Math.min(Math.max(Number(req.body.days) || 14, 1), 90);
+  const source = req.body.source || "manual_qr";
+
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + days);
+
+  user.eventReady = {
+    active: true,
+    expiresAt,
+    paidAt: new Date(),
+    amount: Number.isFinite(amount) ? amount : null,
+    source,
+  };
+
+  await user.save();
+
+  res.status(200).json({
+    success: true,
+    data: {
+      eventReady: user.eventReady,
+      isEventReady: true,
+    },
+  });
+});
+
 module.exports = {
   updateBasicInfo,
   updateProfessionalInfo,
   getProfileSummary,
   getMyEvents,
+  markEventReady,
 };

@@ -7,6 +7,12 @@ const { calculateAge } = require("../utils/age");
 const hideRetiredProfileFields = (_document, serializedUser) => {
   delete serializedUser.hometown;
   delete serializedUser.hobbies;
+
+  const er = serializedUser.eventReady;
+  serializedUser.isEventReady = Boolean(
+    er?.active && er?.expiresAt && new Date(er.expiresAt) > new Date(),
+  );
+
   return serializedUser;
 };
 
@@ -212,6 +218,33 @@ const userSchema = new mongoose.Schema(
       min: 0,
       max: 5,
       default: 0,
+    },
+
+    /**
+     * Manual / invite payment gate for event readiness.
+     * Shown on the main site when active && expiresAt > now.
+     */
+    eventReady: {
+      active: {
+        type: Boolean,
+        default: false,
+      },
+      expiresAt: {
+        type: Date,
+        default: null,
+      },
+      paidAt: {
+        type: Date,
+        default: null,
+      },
+      amount: {
+        type: Number,
+        default: null,
+      },
+      source: {
+        type: String,
+        default: null,
+      },
     },
   },
   {

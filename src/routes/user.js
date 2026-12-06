@@ -9,6 +9,7 @@ const {
   updateProfessionalInfo,
   getProfileSummary,
   getMyEvents,
+  markEventReady,
 } = require("../controllers/user.controller");
 const { uploadProfilePicture } = require("../controllers/userMedia.controller");
 
@@ -20,6 +21,7 @@ router.post(
   uploadImage.single("image"),
   uploadProfilePicture,
 );
+router.post("/event-ready", protect, markEventReady);
 router.get("/profile-summary", protect, getProfileSummary);
 router.get("/my-events", protect, getMyEvents);
 
