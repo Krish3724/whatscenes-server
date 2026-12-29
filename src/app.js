@@ -20,6 +20,7 @@ const adminRegistrationRoute = require("./routes/adminRegistration.route");
 const locationRoute = require("./routes/location.route");
 const prelaunchRoute = require("./routes/prelaunchWaitlist.routes");
 const adminPrelaunchWaitlistRoutes = require("./routes/adminPrelaunchWaitlist");
+const timeTrackerRoute = require("./routes/timeTracker.route");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -48,6 +49,11 @@ app.use(
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+
+// Staff time tracker (tracker.whatscenes.in). It comes before the security middleware
+// because it has its own rate limits and checks: the site-wide limit is too low for a
+// team on one connection, and xss-clean would alter passwords and task names.
+app.use("/api/v1/time", timeTrackerRoute);
 
 // Security middleware
 securityMiddleware(app);

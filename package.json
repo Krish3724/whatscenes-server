@@ -5,6 +5,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
+    "test:time": "node --test src/timeTracker/test/core.test.js",
+    "time-tracker": "node scripts/timeTracker.js",
     "migrate:remove-retired-user-profile-fields": "node scripts/removeRetiredUserProfileFields.js"
   },
   "dependencies": {
