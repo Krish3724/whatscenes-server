@@ -118,6 +118,12 @@ const markEventReady = asyncHandler(async (req, res, next) => {
   const amount = Number(req.body.amount);
   const days = Math.min(Math.max(Number(req.body.days) || 14, 1), 90);
   const source = req.body.source || "manual_qr";
+  const experienceId =
+    req.body.experienceId ||
+    user.assignedSession?.experienceId ||
+    null;
+  const sessionId =
+    req.body.sessionId || user.assignedSession?.sessionId || null;
 
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + days);
@@ -128,6 +134,8 @@ const markEventReady = asyncHandler(async (req, res, next) => {
     paidAt: new Date(),
     amount: Number.isFinite(amount) ? amount : null,
     source,
+    experienceId,
+    sessionId,
   };
 
   await user.save();

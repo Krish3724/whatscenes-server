@@ -221,6 +221,35 @@ const userSchema = new mongoose.Schema(
     },
 
     /**
+     * Which dated session of an experience this user should pay / show up for.
+     * Set manually (or via scripts/assignPaymentSessions.js) before payment.
+     * sessionId examples: pp-1212 (Sat 12 Dec), pp-1213 (Sun 13 Dec).
+     */
+    assignedSession: {
+      experienceId: {
+        type: String,
+        default: null,
+        trim: true,
+        index: true,
+      },
+      sessionId: {
+        type: String,
+        default: null,
+        trim: true,
+        index: true,
+      },
+      assignedAt: {
+        type: Date,
+        default: null,
+      },
+      assignedBy: {
+        type: String,
+        default: null,
+        trim: true,
+      },
+    },
+
+    /**
      * Manual / invite payment gate for event readiness.
      * Shown on the main site when active && expiresAt > now.
      */
@@ -244,6 +273,17 @@ const userSchema = new mongoose.Schema(
       source: {
         type: String,
         default: null,
+      },
+      experienceId: {
+        type: String,
+        default: null,
+        trim: true,
+      },
+      sessionId: {
+        type: String,
+        default: null,
+        trim: true,
+        index: true,
       },
     },
   },

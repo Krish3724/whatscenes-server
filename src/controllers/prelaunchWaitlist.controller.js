@@ -16,9 +16,12 @@ exports.joinPrelaunchWaitlist = asyncHandler(async (req, res) => {
     throw new ErrorResponse("Event ID is required", 400);
   }
 
+  const availableDates = req.body?.availableDates || [];
+
   const waitlistEntry = await prelaunchWaitlistService.joinPrelaunchWaitlist({
     userId: req.user._id,
     eventId,
+    availableDates,
   });
 
   res.status(201).json({

@@ -15,6 +15,12 @@ const prelaunchWaitlistSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+
+    /** ISO date keys (YYYY-MM-DD) the user marked available — weekend days only. */
+    availableDates: {
+      type: [String],
+      default: [],
+    },
   },
   { timestamps: true },
 );

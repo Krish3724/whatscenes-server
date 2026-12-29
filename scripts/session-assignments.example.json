@@ -1,0 +1,5 @@
+[
+  { "name": "Example Person One", "sessionId": "pp-1212" },
+  { "name": "Example Person Two", "sessionId": "pp-1213" },
+  { "phone": "9876543210", "sessionId": "pp-1212" }
+]

@@ -2,12 +2,26 @@ const PrelaunchWaitlist = require("../models/PrelaunchWaitlist");
 const Event = require("../models/Event");
 const ErrorResponse = require("../utils/errorResponse");
 
-async function joinPrelaunchWaitlist({ userId, eventId }) {
+async function joinPrelaunchWaitlist({ userId, eventId, availableDates = [] }) {
   // Verify event exists
   const event = await Event.findById(eventId).select("_id");
 
   if (!event) {
     throw new ErrorResponse("Event not found", 404);
+  }
+
+  const normalizedDates = Array.isArray(availableDates)
+    ? [
+        ...new Set(
+          availableDates
+            .map((value) => String(value || "").trim())
+            .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)),
+        ),
+      ].sort()
+    : [];
+
+  if (!normalizedDates.length) {
+    throw new ErrorResponse("Select at least one available date", 400);
   }
 
   // Check for existing waitlist entry
@@ -27,6 +41,7 @@ async function joinPrelaunchWaitlist({ userId, eventId }) {
     const waitlistEntry = await PrelaunchWaitlist.create({
       user: userId,
       event: eventId,
+      availableDates: normalizedDates,
     });
 
     return waitlistEntry;
