@@ -3,6 +3,7 @@
 //   node scripts/timeTracker.js setup <users.json>             show what would happen
 //   node scripts/timeTracker.js setup <users.json> --confirm   create collections, accounts and categories
 //   node scripts/timeTracker.js reset-password <login> --confirm
+//   node scripts/timeTracker.js add-others --confirm            the "Others" category, if it is missing
 //
 // setup only creates accounts when there are none, so running it again is harmless.
 require("dotenv").config();
@@ -14,8 +15,8 @@ async function main() {
   const args = process.argv.slice(2);
   const confirmed = args.includes("--confirm");
   const [command, value] = args.filter((a) => a !== "--confirm");
-  if (!["setup", "reset-password"].includes(command) || !value) {
-    throw new Error("Use: setup <users.json> or reset-password <login>");
+  if (command !== "add-others" && (!["setup", "reset-password"].includes(command) || !value)) {
+    throw new Error("Use: setup <users.json>, reset-password <login> or add-others");
   }
   if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI is required");
 
@@ -44,6 +45,11 @@ async function main() {
       const made = await core.seed({ users, categories: defaultCategories });
       console.log(`Created ${made.join(", ")}. You can now delete ${value}.`);
     }
+  } else if (command === "add-others") {
+    const names = (await store.all("categories")).filter((c) => c.active).map((c) => c.name);
+    console.log(`Categories now: ${names.join(", ")}`);
+    if (!confirmed) console.log("Nothing was changed. Add --confirm to add Others.");
+    else console.log((await core.addOthers()) ? "Others is ready." : "Others was already there.");
   } else if (!confirmed) {
     console.log(`Would reset the password of ${value}. Nothing was changed. Add --confirm to do it.`);
   } else {

@@ -268,6 +268,21 @@ test.afterEach(async () => { if (conn) { await conn.dropDatabase(); await conn.c
     await assert.rejects(async () => await vamsi('entry.start', { categoryId: await cat('Customer') }), /no longer available/);
     const old = await cat('Customer'); assert.equal((await rahul('categories.create', { kind: 'work', name: 'customer' })).id, old);
   });
+  T('Others: the task type is typed, required, shown and counted by what was typed', async () => {
+    const { c, core, store, vamsi, rahul, cat, typ } = await setup(); const o = await cat('Others');
+    await assert.rejects(async () => vamsi('entry.start', { categoryId: o }), /Enter the task type/);
+    await assert.rejects(async () => vamsi('entry.start', { categoryId: o, typeText: { $ne: 1 } }), /Enter the task type/);
+    const { id } = await vamsi('entry.start', { categoryId: o, typeText: '  Office   move ' }); c.now += HOUR;
+    assert.equal((await rahul('live')).people.find(p => p.name === 'Vamsi').running[0].title, 'Office move');
+    await vamsi('entry.finish', { id }); await vamsi('entry.start', { categoryId: o, typeText: 'office move', title: 'Boxes' }); c.now += HOUR; await vamsi('day.end');
+    let s = await vamsi('insights', { view: 'week', day: '2026-12-28' });
+    assert.deepEqual(s.byType.map(t => [t.name, t.types.length, t.types[0].ms]), [['Others', 1, 2 * HOUR]]); assert.equal(s.tasks[0].type.toLowerCase(), 'office move');
+    await vamsi('entry.update', { id, title: '', categoryId: o, typeText: 'Repairs' }); assert.equal((await store.get('entries', { id })).type_text, 'Repairs');
+    await vamsi('entry.update', { id, categoryId: await cat('Customer'), typeId: await typ('Calls') });
+    const e = await store.get('entries', { id }); assert.equal(e.type_text, ''); assert.equal(e.type_id, await typ('Calls'));
+    assert.ok((await rahul('log.list', {})).rows.some(l => /Relabelled Repairs \(Others \/ Repairs\) as Calls/.test(l.text)));
+    assert.equal(await core.addOthers(), false);
+  });
   T('two taps at the same moment are applied one after the other', async () => {
     const { vamsi, cat, store } = await setup(); const k = await cat('Internal meetings');
     await Promise.all([...Array(5)].map(() => vamsi('day.start')));
