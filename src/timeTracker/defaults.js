@@ -8,6 +8,7 @@ export const defaultCategories = [
   { kind: 'work', name: 'Strategy and planning', types: ['Business planning', 'To-dos'] },
   { kind: 'work', name: 'Customer', types: ['Calls'] },
   { kind: 'work', name: 'Internal meetings' },
+  { kind: 'work', name: 'Others', ownType: true }, // people type their own task type
   { kind: 'timed', name: 'Personal time' },
   { kind: 'timed', name: 'House chores' },
   { kind: 'leave', name: 'Casual leave' },

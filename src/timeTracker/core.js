@@ -1,7 +1,7 @@
 // All the rules of the time tracker live here: who may do what, how timers
 // behave, when reports can be generated. It knows nothing about HTTP or SQL.
 import { dayOf, dayStart, addDays, weekStart, weekday, isDay, periodOf, fDate, fClock, hm, DAY } from './shared/time.js';
-import { summarise, presence, taskName, STALE_DAY } from './shared/stats.js';
+import { summarise, presence, taskName, typeOf, STALE_DAY } from './shared/stats.js';
 
 export class AppError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -41,7 +41,7 @@ export function createCore({ store, crypto, clock = () => Date.now() }) {
     return (await withSegments([e]))[0];
   };
   const note = async (uid, message) => await store.insert('log', { id: crypto.uuid(), user_id: uid, at: clock(), text: message });
-  const nameOf = async e => taskName(e, await store.get('categories', { id: e.category_id }), e.type_id && await store.get('types', { id: e.type_id }));
+  const nameOf = async e => taskName(e, await store.get('categories', { id: e.category_id }), typeOf(e, e.type_id && await store.get('types', { id: e.type_id })));
   // When did this action really happen? Always now, by the server's clock, so a changed
   // device clock does nothing. Only an action that arrives late (pressed offline) may use
   // the time it was pressed. It is kept inside bounds and marked "Recorded offline".
@@ -76,6 +76,10 @@ export function createCore({ store, crypto, clock = () => Date.now() }) {
     if (list.some(x => x.active)) fail('Choose a task type.');
     return null;
   };
+  // Either one of the category's types, or, for "Others", whatever was typed.
+  const typing = async (c, typeId, typeText, keep) => (c.own_type
+    ? { type_id: null, type_text: text(typeText, 'the task type', 60) }
+    : { type_id: await typeFor(c, typeId, keep), type_text: '' });
   const label = v => (typeof v === 'string' && v.trim() ? text(v, 'the description', 200) : '');
 
   // ---- the working day. Invariant: tracked time always sits inside a day.
@@ -139,8 +143,8 @@ export function createCore({ store, crypto, clock = () => Date.now() }) {
       const ids = new Set(week.map(e => e.id));
       const recent = [], seen = new Set();
       for (const e of await store.recentEntries(u.id, 200)) {
-        const k = e.type_id + '|' + e.category_id + '|' + e.title.toLowerCase();
-        if (e.title && !seen.has(k)) { seen.add(k); recent.push({ category_id: e.category_id, type_id: e.type_id, title: e.title }); }
+        const k = e.type_id + '|' + (e.type_text || '') + '|' + e.category_id + '|' + e.title.toLowerCase();
+        if (e.title && !seen.has(k)) { seen.add(k); recent.push({ category_id: e.category_id, type_id: e.type_id, type_text: e.type_text || '', title: e.title }); }
       }
       return {
         now, user: pub(u),
@@ -184,17 +188,17 @@ export function createCore({ store, crypto, clock = () => Date.now() }) {
     // Tracked time is never editable: no action here, or anywhere, changes or removes it.
     // Safe to repeat: replaying the same action after a dropped connection
     // changes nothing the second time.
-    async 'entry.start'(u, { id, categoryId, typeId, title, at }) {
+    async 'entry.start'(u, { id, categoryId, typeId, typeText, title, at }) {
       if (id != null && !(typeof id === 'string' && /^[\w-]{8,64}$/.test(id))) fail('Could not start that task. Try again.');
       const existing = id && await store.get('entries', { id });
       if (existing) { await own(u, id); return { id }; }
       const c = await category(categoryId, ['work', 'timed']);
       const t = moment(at, await dayFloor(u.id)), eid = id || crypto.uuid();
-      const tid = await typeFor(c, typeId), name = label(title);
+      const kind = await typing(c, typeId, typeText), name = label(title);
       await makeRoom(u.id, c.kind, t); await cover(u.id, t, null, late(at));
-      await store.insert('entries', { id: eid, user_id: u.id, category_id: c.id, type_id: tid, title: name, status: 'running', created_at: t, finished_at: null, mark: late(at) });
+      await store.insert('entries', { id: eid, user_id: u.id, category_id: c.id, ...kind, title: name, status: 'running', created_at: t, finished_at: null, mark: late(at) });
       await store.insert('segments', { id: crypto.uuid(), entry_id: eid, user_id: u.id, started_at: t, ended_at: null });
-      await note(u.id, `Started ${await nameOf({ category_id: c.id, type_id: tid, title: name })}${lateNote(at, t)}`); return { id: eid };
+      await note(u.id, `Started ${await nameOf({ category_id: c.id, ...kind, title: name })}${lateNote(at, t)}`); return { id: eid };
     },
     async 'entry.pause'(u, { id, at }) {
       const e = await own(u, id); if (e.status !== 'running') return {};
@@ -217,22 +221,23 @@ export function createCore({ store, crypto, clock = () => Date.now() }) {
       const e = await own(u, id); if (e.status !== 'finished') return {};
       await store.update('entries', id, { status: 'paused', finished_at: null }); await note(u.id, `Reopened ${await nameOf(e)}`); return {};
     },
-    async 'entry.update'(u, { id, title, categoryId, typeId }) { // wording and category only, never time
+    async 'entry.update'(u, { id, title, categoryId, typeId, typeText }) { // wording and category only, never time
       const e = await own(u, id), patch = {};
       if (title !== undefined) patch.title = label(title);
       if (categoryId !== undefined) {
         const was = await need('categories', e.category_id, 'task category');
         const c = categoryId === was.id ? was : await category(categoryId, [was.kind]);
-        patch.category_id = c.id; patch.type_id = c.id === was.id && (typeId || null) === e.type_id ? e.type_id : await typeFor(c, typeId, e.type_id);
+        patch.category_id = c.id;
+        if (c.own_type || c.id !== was.id || (typeId || null) !== e.type_id) Object.assign(patch, await typing(c, typeId, typeText, e.type_id));
       }
       await store.update('entries', id, patch);
-      const was = await nameOf(e), path = async x => [(await store.get('categories', { id: x.category_id }))?.name, x.type_id && (await store.get('types', { id: x.type_id }))?.name].filter(Boolean).join(' / '), next = { ...e, ...patch };
+      const was = await nameOf(e), path = async x => [(await store.get('categories', { id: x.category_id }))?.name, typeOf(x, x.type_id && await store.get('types', { id: x.type_id }))?.name].filter(Boolean).join(' / '), next = { ...e, ...patch };
       if (was !== await nameOf(next) || await path(e) !== await path(next)) await note(u.id, `Relabelled ${was} (${await path(e)}) as ${await nameOf(next)} (${await path(next)})`);
       return {};
     },
     // A task someone forgot to start. Always marked "Added by hand", cannot overlap tracked
     // time, cannot be changed afterwards, and only covers today and yesterday.
-    async 'entry.add'(u, { categoryId, typeId, title, start, end }) {
+    async 'entry.add'(u, { categoryId, typeId, typeText, title, start, end }) {
       const c = await category(categoryId, ['work', 'timed']); range(null, start, end);
       if (start < dayStart(addDays(dayOf(clock()), -1))) fail('You can only add time for today and yesterday.');
       if (end - start > 12 * 3600000) fail('Add up to 12 hours at a time.');
@@ -243,10 +248,10 @@ export function createCore({ store, crypto, clock = () => Date.now() }) {
       const clash = near.find(g => g.from < e && g.to > s);
       if (clash) fail(`"${await nameOf(clash.x)}" was already being tracked in that time. Choose a time when nothing was running.`);
       if (e - s < 1000) fail('Enter a longer time.');
-      const id = crypto.uuid(), tid = await typeFor(c, typeId); await cover(u.id, s, e, 'manual');
-      await store.insert('entries', { id, user_id: u.id, category_id: c.id, type_id: tid, title: label(title), status: 'finished', created_at: s, finished_at: e, mark: 'manual' });
+      const id = crypto.uuid(), kind = await typing(c, typeId, typeText); await cover(u.id, s, e, 'manual');
+      await store.insert('entries', { id, user_id: u.id, category_id: c.id, ...kind, title: label(title), status: 'finished', created_at: s, finished_at: e, mark: 'manual' });
       await store.insert('segments', { id: crypto.uuid(), entry_id: id, user_id: u.id, started_at: s, ended_at: e });
-      await note(u.id, `Added by hand: ${await nameOf({ category_id: c.id, type_id: tid, title: label(title) })}, ${hm(e - s)}, ${fDate(dayOf(s))} ${fClock(s)} to ${fClock(e)}`);
+      await note(u.id, `Added by hand: ${await nameOf({ category_id: c.id, ...kind, title: label(title) })}, ${hm(e - s)}, ${fDate(dayOf(s))} ${fClock(s)} to ${fClock(e)}`);
       return { id };
     },
 
@@ -343,7 +348,7 @@ export function createCore({ store, crypto, clock = () => Date.now() }) {
           const s = presence({ entries: mine, days, kindOf: e => cats[e.category_id]?.kind, now });
           const off = leaves.filter(l => l.user_id === p.id), leave = off.reduce((x, l) => x + l.portion, 0) >= 1 ? off[0] : null;
           return { id: p.id, name: p.name, title: p.title, state: s.state, since: s.since, leave: leave ? cats[leave.category_id]?.name : null,
-            running: s.running.map(e => ({ title: taskName(e, cats[e.category_id], types[e.type_id]), category: cats[e.category_id]?.name })) };
+            running: s.running.map(e => ({ title: taskName(e, cats[e.category_id], typeOf(e, types[e.type_id])), category: cats[e.category_id]?.name })) };
         }),
       };
     },
@@ -461,10 +466,21 @@ export function createCore({ store, crypto, clock = () => Date.now() }) {
           made.push(login);
         }
         if (!(await store.all('categories')).length) for (const [i, c] of categories.entries()) {
-          const id = crypto.uuid(); await store.insert('categories', { id, kind: c.kind, name: c.name, active: 1, sort: i + 1 });
+          const id = crypto.uuid(); await store.insert('categories', { id, kind: c.kind, name: c.name, active: 1, sort: i + 1, own_type: c.ownType ? 1 : 0 });
           for (const [j, name] of (c.types || []).entries()) await store.insert('types', { id: crypto.uuid(), category_id: id, name, active: 1, sort: i * 100 + j });
         }
         return made;
+      });
+    },
+    // For a tracker set up before "Others" existed. Harmless to repeat.
+    async addOthers() {
+      return store.tx(async () => {
+        const all = await store.all('categories', { kind: 'work' }), old = all.find(c => c.name.toLowerCase() === 'others');
+        if (old?.own_type && old.active) return false;
+        if (old) { await store.update('categories', old.id, { active: 1, own_type: 1 }); return true; }
+        const last = Math.max(0, ...all.map(c => c.sort)); // after the other work categories, before personal time
+        await store.insert('categories', { id: crypto.uuid(), kind: 'work', name: 'Others', active: 1, sort: last + .5, own_type: 1 });
+        return true;
       });
     },
     // Emergency use, if every admin is locked out. See scripts/timeTracker.js.

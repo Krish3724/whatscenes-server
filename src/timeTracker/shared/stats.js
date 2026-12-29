@@ -68,6 +68,8 @@ export function presence({ entries, days, kindOf, now }) {
   return { state: 'afk', since: Math.max(open.started_at, ...segs(entries, now).map(x => x[1])), running: [] };
 }
 
+// A category marked own_type ("Others") has no list of types: people type theirs, and it is kept on the entry.
+export const typeOf = (e, type) => type || (e.type_text ? { id: 'own:' + e.type_text.toLowerCase(), name: e.type_text } : undefined);
 export const taskName = (e, cat, type) => e.title || type?.name || cat?.name || 'Task';
 
 export function summarise({ entries, categories, types = [], leaves, days: spansIn = [], from, to, now }) {
@@ -80,7 +82,7 @@ export function summarise({ entries, categories, types = [], leaves, days: spans
   for (const d of spansIn) person(d.user_id).days.push(d);
 
   for (const e of entries) {
-    const c = cat[e.category_id], t = typ[e.type_id]; if (!c) continue;
+    const c = cat[e.category_id], t = typeOf(e, typ[e.type_id]); if (!c) continue;
     const ms = entryMs(e, now, a, b); if (ms <= 0) continue;
     const isWork = c.kind === 'work';
     person(e.user_id)[isWork ? 'work' : 'away'].push(...clip(segs([e], now), a, b));
